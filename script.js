@@ -7,6 +7,16 @@ const angleBtn = document.getElementById('angle-mode');
 const secondBtn = document.getElementById('second');
 const themeToggleBtn = document.getElementById('theme-toggle');
 const funcButtons = document.querySelectorAll('[data-action="func"]');
+const keysEl = document.getElementById('keys');
+const copyBtn = document.getElementById('copy-btn');
+const statusEl = document.getElementById('status');
+const historyToggleBtn = document.getElementById('history-toggle');
+const historyPanel = document.getElementById('history-panel');
+const historyList = document.getElementById('history-list');
+const historyEmpty = document.getElementById('history-empty');
+const historyClearBtn = document.getElementById('history-clear');
+const historyCloseBtn = document.getElementById('history-close');
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 
 // ===== State =====
 // tokens: the expression as a list of pieces, e.g. ['2', '*', 'sin(', '3', '0', ')']
@@ -48,7 +58,10 @@ function tokenToDisplay(t) {
 }
 
 function toDisplay(list) {
-  return list.map(tokenToDisplay).join('');
+  // a negative result in the middle of an expression gets brackets, e.g. 3−(−5)
+  return list
+    .map((t, i) => (i > 0 && t.startsWith('#-') ? '(' + tokenToDisplay(t) + ')' : tokenToDisplay(t)))
+    .join('');
 }
 
 function countParens(str) {
@@ -78,17 +91,32 @@ function factorial(n) {
   return r;
 }
 
+// Computers store decimals with tiny errors, so 0.1 + 0.2 - 0.3 gives 5e-17.
+// Remove that error only when it is tiny compared to the numbers being added.
+function addClean(a, b) {
+  const sum = a + b;
+  if (Number.isInteger(a) && Number.isInteger(b)) return sum;
+  const noise = 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+  return Math.abs(sum) <= noise ? 0 : sum;
+}
+
+// sin(180°) gives 1e-16 instead of 0. Very small angles are left alone.
+function trigClean(result, rad) {
+  const noise = 1e-15 * Math.max(1, Math.abs(rad));
+  return Math.abs(rad) > 1 && Math.abs(result) < noise ? 0 : result;
+}
+
 function applyFunc(name, x) {
-  const toRad = v => (angleMode === 'deg' ? (v * Math.PI) / 180 : v);
+  const toRad = v => (angleMode === 'deg' ? ((v % 360) * Math.PI) / 180 : v);
   const fromRad = v => (angleMode === 'deg' ? (v * 180) / Math.PI : v);
 
   switch (name) {
-    case 'sin': return Math.sin(toRad(x));
-    case 'cos': return Math.cos(toRad(x));
+    case 'sin': return trigClean(Math.sin(toRad(x)), toRad(x));
+    case 'cos': return trigClean(Math.cos(toRad(x)), toRad(x));
     case 'tan': {
       const r = toRad(x);
       if (Math.abs(Math.cos(r)) < 1e-12) return NaN; // tan(90°) is undefined
-      return Math.tan(r);
+      return trigClean(Math.tan(r), r);
     }
     case 'asin': return fromRad(Math.asin(x));
     case 'acos': return fromRad(Math.acos(x));
@@ -139,6 +167,7 @@ function tokenize(str) {
 function evaluate(str) {
   const t = tokenize(str);
   let p = 0;
+  let percentRange = null; // where the last "number%" starts and ends
 
   const peek = () => t[p];
   const next = () => t[p++];
@@ -149,12 +178,16 @@ function evaluate(str) {
   };
 
   // expr := term (('+' | '-') term)*
+  // "100 + 10%" means 100 plus 10% of 100, like a phone calculator
   function parseExpr() {
     let v = parseTerm();
     while (isOp('+') || isOp('-')) {
       const o = next().value;
-      const r = parseTerm();
-      v = o === '+' ? v + r : v - r;
+      const start = p;
+      let r = parseTerm();
+      const onlyPercent = percentRange && percentRange.start === start && percentRange.end === p;
+      if (onlyPercent) r *= v;
+      v = addClean(v, o === '+' ? r : -r);
     }
     return v;
   }
@@ -195,11 +228,14 @@ function evaluate(str) {
 
   // postfix := primary ('!' | '%')*
   function parsePostfix() {
+    const start = p;
     let v = parsePrimary();
+    let o = null;
     while (isOp('!') || isOp('%')) {
-      const o = next().value;
+      o = next().value;
       v = o === '!' ? factorial(v) : v / 100;
     }
+    if (o === '%') percentRange = { start, end: p };
     return v;
   }
 
@@ -235,7 +271,6 @@ function evaluate(str) {
 }
 
 function formatNumber(n) {
-  if (Math.abs(n) < 1e-12) n = 0; // clean up tiny float errors like sin(180°)
   return String(parseFloat(n.toPrecision(12)));
 }
 
@@ -272,10 +307,22 @@ function startFreshIfNeeded() {
 }
 
 // ===== Input handlers =====
+// digits of the number being typed right now, e.g. '12.5'
+function currentNumber() {
+  let segment = '';
+  for (let i = tokens.length - 1; i >= 0 && /^[\d.]$/.test(tokens[i]); i--) {
+    segment = tokens[i] + segment;
+  }
+  return segment;
+}
+
 function inputNumber(value) {
   startFreshIfNeeded();
   if (needsMultiply(last())) tokens.push('*');
-  for (const ch of value) tokens.push(ch);
+  for (const ch of value) {
+    if (currentNumber() === '0') tokens.pop(); // no leading zeros: 007 becomes 7
+    tokens.push(ch);
+  }
   render();
 }
 
@@ -287,11 +334,7 @@ function inputDecimal() {
     return render();
   }
 
-  // find the digits of the current number
-  let segment = '';
-  for (let i = tokens.length - 1; i >= 0 && /^[\d.]$/.test(tokens[i]); i--) {
-    segment = tokens[i] + segment;
-  }
+  const segment = currentNumber();
   if (segment.includes('.')) return;
 
   if (segment === '') tokens.push('0', '.');
@@ -385,8 +428,16 @@ function clearAll() {
   render();
 }
 
+// keep simple positive results as separate digits so backspace works digit by digit
+function resultToTokens(text) {
+  return /^[\d.]+$/.test(text) ? text.split('') : ['#' + text];
+}
+
 function calculate() {
   if (tokens.length === 0) return;
+
+  // "5 =" is not worth saving in the history
+  const isPlainNumber = tokens[0].startsWith('#') ? tokens.length === 1 : currentNumber().length === tokens.length;
 
   const shownExpression = toDisplay(tokens) + ')'.repeat(missingParens());
   let result;
@@ -408,11 +459,134 @@ function calculate() {
   }
 
   const text = formatNumber(result);
-  // keep simple positive results as separate digits so backspace works digit by digit
-  tokens = /^[\d.]+$/.test(text) ? text.split('') : ['#' + text];
+  if (!isPlainNumber) addHistory(shownExpression, text);
+  tokens = resultToTokens(text);
   justCalculated = true;
   render();
 }
+
+// ===== History =====
+const HISTORY_MAX = 30;
+let historyItems = []; // newest first: { expr: '2+3', result: '5' }
+
+function saveHistory() {
+  try {
+    localStorage.setItem('calculator-history', JSON.stringify(historyItems));
+  } catch (e) {}
+}
+
+function loadHistory() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('calculator-history'));
+    if (!Array.isArray(saved)) return;
+    historyItems = saved
+      .filter(h => h && typeof h.expr === 'string' && /^-?[\d.]+(e[+-]?\d+)?$/.test(h.result))
+      .slice(0, HISTORY_MAX);
+  } catch (e) {}
+}
+
+function addHistory(expr, result) {
+  historyItems.unshift({ expr, result });
+  historyItems = historyItems.slice(0, HISTORY_MAX);
+  saveHistory();
+  renderHistory();
+}
+
+function renderHistory() {
+  historyList.textContent = '';
+  historyItems.forEach(item => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    const expr = document.createElement('span');
+    const res = document.createElement('span');
+    expr.className = 'expr';
+    res.className = 'res';
+    expr.textContent = item.expr + ' =';
+    res.textContent = item.result.replace('-', '−');
+    btn.append(expr, res);
+    btn.addEventListener('click', () => useHistory(item.result));
+    li.append(btn);
+    historyList.append(li);
+  });
+  historyEmpty.hidden = historyItems.length > 0;
+  historyClearBtn.disabled = historyItems.length === 0;
+}
+
+// after an operator the old result is added to the expression, otherwise it replaces it
+function useHistory(result) {
+  const value = resultToTokens(result);
+  if (isBinOp(last()) || isOpen(last())) {
+    tokens.push(...value);
+  } else {
+    tokens = value;
+    justCalculated = true;
+    historyEl.textContent = '';
+  }
+  render();
+  toggleHistory(false);
+}
+
+function toggleHistory(open) {
+  historyPanel.hidden = !open;
+  keysEl.classList.toggle('covered', open);
+  historyToggleBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    historyList.scrollTop = 0;
+    historyCloseBtn.focus();
+  } else {
+    historyToggleBtn.focus();
+  }
+}
+
+historyToggleBtn.addEventListener('click', () => toggleHistory(historyPanel.hidden));
+historyCloseBtn.addEventListener('click', () => toggleHistory(false));
+historyClearBtn.addEventListener('click', () => {
+  historyItems = [];
+  saveHistory();
+  renderHistory();
+  historyCloseBtn.focus();
+});
+
+// ===== Copy result =====
+let copyTimer = null;
+
+async function writeClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    // older browsers, or a page opened without https
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (err) {}
+    area.remove();
+    return ok;
+  }
+}
+
+async function copyResult() {
+  const r = tokens.length === 0 ? null : tryEvaluate();
+  if (r === null) return;
+  const text = formatNumber(r);
+  const ok = await writeClipboard(text);
+  statusEl.textContent = ok ? 'Copied ' + text : 'Copy failed';
+  if (!ok) return;
+  copyBtn.classList.add('copied');
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => {
+    copyBtn.classList.remove('copied');
+    statusEl.textContent = '';
+  }, 1500);
+}
+
+copyBtn.addEventListener('click', copyResult);
 
 // ===== 2nd and angle mode =====
 funcButtons.forEach(btn => {
@@ -538,6 +712,16 @@ function normalizeKey(e) {
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+  // letter shortcuts use the physical key, so they also work on a Khmer keyboard
+  if (e.code === 'KeyH' && !e.repeat) return toggleHistory(historyPanel.hidden);
+  if (e.code === 'KeyC' && !e.repeat) return copyResult();
+
+  // while history is open, keys only control the panel
+  if (!historyPanel.hidden) {
+    if (e.key === 'Escape') toggleHistory(false);
+    return;
+  }
+
   const k = normalizeKey(e);
   let handled = true;
 
@@ -560,6 +744,7 @@ document.addEventListener('keydown', (e) => {
 function applyTheme(isDark) {
   document.body.classList.toggle('dark', isDark);
   themeToggleBtn.textContent = isDark ? '☀️' : '🌙';
+  themeColorMeta.content = isDark ? '#0f0f10' : '#f2f2f2';
 }
 
 themeToggleBtn.addEventListener('click', () => {
@@ -571,6 +756,9 @@ themeToggleBtn.addEventListener('click', () => {
 });
 
 // ===== Init =====
+loadHistory();
+renderHistory();
+
 let savedTheme = null;
 let savedAngle = null;
 let savedKeypad = null;
