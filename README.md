@@ -25,11 +25,14 @@
 - **ប៊ូតុង 2nd**: ប្តូរទៅ sin⁻¹, cos⁻¹, tan⁻¹, 10ˣ, eˣ និង x² ភ្លាមៗ
 - **DEG / RAD**: ជ្រើសរើសរបៀបគណនាមុំ មានស្លាកបង្ហាញលើអេក្រង់
 - **Live Preview**: បង្ហាញលទ្ធផលបណ្តោះអាសន្នពេលកំពុងវាយ ហើយបង្ហាញកន្សោមចាស់ក្រោយចុច =
+- **ប្រវត្តិគណនា (History)**: រក្សាទុក ៣០ ការគណនាចុងក្រោយ ចុចលើលទ្ធផលចាស់ដើម្បីយកមកប្រើវិញ
+- **Copy**: ចម្លងលទ្ធផលដោយចុចប៊ូតុងតែមួយ
+- **ភាគរយដូចទូរស័ព្ទ**: `100 + 10%` = `110` និង `100 − 10%` = `90`
 - **Dark Mode**: ប្តូរពន្លឺ / ងងឹត ដោយចុចប៊ូតុង 🌙 / ☀️
 - **Keyboard**: វាយលេខ និងសញ្ញាពី Keyboard បាន ទាំងភាសា **ខ្មែរ** និង **English** រួមទាំង Numpad
 - **Responsive**: លើ Laptop មាន ៧ ជួរឈរ លើទូរស័ព្ទបង្ហាញពេញអេក្រង់ 
 - **សុវត្ថិភាព**: គណនាដោយ Parser ផ្ទាល់ខ្លួន មិនប្រើ `eval()` ឬ `Function()`
-- **ចាំការកំណត់**: Theme, DEG / RAD និង Keypad mode ត្រូវបានរក្សាទុកក្នុង Browser (`localStorage`)
+- **ចាំការកំណត់**: Theme, DEG / RAD, Keypad mode និង History ត្រូវបានរក្សាទុកក្នុង Browser (`localStorage`)
 
 ---
 
@@ -39,7 +42,8 @@
 Online-Calculator/
 ├── index.html     → រចនាសម្ព័ន្ធម៉ាស៊ីនគិតលេខ និងប៊ូតុងទាំងអស់
 ├── style.css      → CSS, Dark Mode និង Responsive (Laptop / Phone)
-├── script.js      → ការគណនា, Scientific functions, Keyboard, Theme
+├── script.js      → ការគណនា, Scientific functions, History, Copy, Keyboard, Theme
+├── favicon.svg    → រូបតំណាងលើ Tab របស់ Browser
 ├── LICENSE        → អាជ្ញាប័ណ្ណ MIT
 └── README.md
 ```
@@ -60,6 +64,8 @@ Online-Calculator/
 | `Enter` ឬ `=` | គណនា |
 | `Backspace` | លុបម្តងមួយតួ |
 | `Esc` ឬ `Delete` | លុបទាំងអស់ (AC) |
+| `H` | បើក ឬ បិទ History |
+| `C` | Copy លទ្ធផល |
 
 ---
 
