@@ -14,7 +14,6 @@
 ![VS Code](https://img.shields.io/badge/VS%20Code-007ACC?style=flat&logo=visualstudiocode&logoColor=white)
 ![Git](https://img.shields.io/badge/Git-F05032?style=flat&logo=git&logoColor=white)
 ![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat&logo=github&logoColor=white)
-![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat)
 
 ---
 
@@ -44,7 +43,6 @@ Online-Calculator/
 ├── style.css      → CSS, Dark Mode និង Responsive (Laptop / Phone)
 ├── script.js      → ការគណនា, Scientific functions, History, Copy, Keyboard, Theme
 ├── favicon.svg    → រូបតំណាងលើ Tab របស់ Browser
-├── LICENSE        → អាជ្ញាប័ណ្ណ MIT
 └── README.md
 ```
 
@@ -87,12 +85,6 @@ Online-Calculator/
 
 2. បើកឯកសារ `index.html` ដោយ Browser ណាមួយ (Chrome, Firefox...)
 3. សាកល្បងគណនា ប្តូរ Dark Mode ប្តូរ DEG / RAD ហើយបើកលើទូរស័ព្ទដើម្បីមើល Mobile Mode។
-
----
-
-## 📄 License
-
-**MIT License:** អ្នកអាចប្រើ ចម្លង កែប្រែ និងចែកចាយកូដនេះដោយសេរី ឲ្យតែរក្សាទុកសេចក្តីជូនដំណឹង Copyright និង License ដល់ម្ចាស់ដើម។
 
 ---
 

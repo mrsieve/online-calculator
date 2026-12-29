@@ -20,7 +20,8 @@ const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 
 // ===== State =====
 // tokens: the expression as a list of pieces, e.g. ['2', '*', 'sin(', '3', '0', ')']
-// A token starting with '#' is a whole calculated result (used for negative or very large/small results)
+// A token starting with '#' is a whole calculated result (negative, very large/small, or rounded).
+// A rounded result also keeps its exact value after '|', e.g. '#0.333333333333|0.3333333333333333'
 let tokens = [];
 let justCalculated = false;
 let angleMode = 'deg';
@@ -52,15 +53,20 @@ const isOpen = t => t !== undefined && t.endsWith('(');
 // true when a new number/function must be joined with an explicit ×
 const needsMultiply = t => isValueEnd(t) && !/^[\d.]$/.test(t);
 
+const resultText = t => t.slice(1).split('|')[0];
+const resultExact = t => t.slice(1).split('|').pop();
+
 function tokenToDisplay(t) {
-  if (t.startsWith('#')) return t.slice(1).replace('-', '−');
+  if (t.startsWith('#')) return resultText(t).replace('-', '−');
   return DISPLAY_MAP[t] ?? t;
 }
 
 function toDisplay(list) {
-  // a negative result in the middle of an expression gets brackets, e.g. 3−(−5)
+  // a negative result gets brackets in the middle of an expression or before a power, e.g. 3−(−5), (−5)²
+  const needsBrackets = (t, i) =>
+    t.startsWith('#-') && (i > 0 || (list[1] !== undefined && /^[\^!]/.test(list[1])));
   return list
-    .map((t, i) => (i > 0 && t.startsWith('#-') ? '(' + tokenToDisplay(t) + ')' : tokenToDisplay(t)))
+    .map((t, i) => (needsBrackets(t, i) ? '(' + tokenToDisplay(t) + ')' : tokenToDisplay(t)))
     .join('');
 }
 
@@ -71,8 +77,13 @@ function countParens(str) {
   };
 }
 
+// ² and ⁻¹ are sent to the parser as one symbol, so they are applied before % ! and ^
+const POSTFIX_SYMBOLS = { '^(2)': '²', '^(-1)': '⁻' };
+
 function buildExpression() {
-  const str = tokens.map(t => (t.startsWith('#') ? '(' + t.slice(1) + ')' : t)).join('');
+  const str = tokens
+    .map(t => (t.startsWith('#') ? '(' + resultExact(t) + ')' : POSTFIX_SYMBOLS[t] ?? t))
+    .join('');
   const { open, close } = countParens(str);
   return str + ')'.repeat(Math.max(0, open - close));
 }
@@ -84,6 +95,9 @@ function missingParens() {
 
 // ===== Math engine (safe parser, no eval) =====
 function factorial(n) {
+  // 0.07 × 100 is stored as 7.000000000000001, so remove that tiny error first
+  const whole = Math.round(n);
+  if (Math.abs(n - whole) <= 4 * Number.EPSILON * Math.abs(n)) n = whole;
   if (n < 0 || !Number.isInteger(n)) return NaN;
   if (n > 170) return Infinity;
   let r = 1;
@@ -153,7 +167,7 @@ function tokenize(str) {
     if (ch === 'π') { list.push({ type: 'num', value: Math.PI }); i++; continue; }
     if (ch === 'ℯ') { list.push({ type: 'num', value: Math.E }); i++; continue; }
 
-    if ('+-*/^()!%'.includes(ch)) {
+    if ('+-*/^()!%²⁻'.includes(ch)) {
       list.push({ type: 'op', value: ch });
       i++;
       continue;
@@ -226,14 +240,17 @@ function evaluate(str) {
     return base;
   }
 
-  // postfix := primary ('!' | '%')*
+  // postfix := primary ('!' | '%' | '²' | '⁻¹')*
   function parsePostfix() {
     const start = p;
     let v = parsePrimary();
     let o = null;
-    while (isOp('!') || isOp('%')) {
+    while (isOp('!') || isOp('%') || isOp('²') || isOp('⁻')) {
       o = next().value;
-      v = o === '!' ? factorial(v) : v / 100;
+      if (o === '!') v = factorial(v);
+      else if (o === '%') v = v / 100;
+      else if (o === '²') v = v * v;
+      else v = 1 / v;
     }
     if (o === '%') percentRange = { start, end: p };
     return v;
@@ -271,7 +288,10 @@ function evaluate(str) {
 }
 
 function formatNumber(n) {
-  return String(parseFloat(n.toPrecision(12)));
+  if (Number.isSafeInteger(n)) return String(n); // whole numbers up to 16 digits are exact
+  const rounded = parseFloat(n.toPrecision(12));
+  // bigger numbers are rounded, so show 1.23e+17 instead of fake zeros
+  return Math.abs(rounded) > Number.MAX_SAFE_INTEGER ? rounded.toExponential() : String(rounded);
 }
 
 function tryEvaluate() {
@@ -417,7 +437,12 @@ function inputFunc(btn) {
 
 function backspace() {
   justCalculated = false;
-  tokens.pop();
+  const removed = tokens.pop();
+  // a rounded result such as 0.333333333333 is deleted digit by digit
+  if (removed !== undefined && removed.startsWith('#')) {
+    const text = resultText(removed);
+    if (/^[\d.]+$/.test(text)) tokens.push(...text.slice(0, -1));
+  }
   render();
 }
 
@@ -429,7 +454,10 @@ function clearAll() {
 }
 
 // keep simple positive results as separate digits so backspace works digit by digit
-function resultToTokens(text) {
+// a rounded result keeps its exact value, so 1÷3 = then ×3 gives 1 and not 0.999999999999
+function resultToTokens(text, exact = Number(text)) {
+  const isRounded = Math.abs(Number(text) - exact) > 8 * Number.EPSILON * Math.abs(exact);
+  if (isRounded) return ['#' + text + '|' + exact];
   return /^[\d.]+$/.test(text) ? text.split('') : ['#' + text];
 }
 
@@ -459,15 +487,15 @@ function calculate() {
   }
 
   const text = formatNumber(result);
-  if (!isPlainNumber) addHistory(shownExpression, text);
-  tokens = resultToTokens(text);
+  if (!isPlainNumber) addHistory(shownExpression, text, result);
+  tokens = resultToTokens(text, result);
   justCalculated = true;
   render();
 }
 
 // ===== History =====
 const HISTORY_MAX = 30;
-let historyItems = []; // newest first: { expr: '2+3', result: '5' }
+let historyItems = []; // newest first: { expr: '2+3', result: '5', exact: 5 }
 
 function saveHistory() {
   try {
@@ -485,8 +513,8 @@ function loadHistory() {
   } catch (e) {}
 }
 
-function addHistory(expr, result) {
-  historyItems.unshift({ expr, result });
+function addHistory(expr, result, exact) {
+  historyItems.unshift({ expr, result, exact });
   historyItems = historyItems.slice(0, HISTORY_MAX);
   saveHistory();
   renderHistory();
@@ -504,7 +532,7 @@ function renderHistory() {
     expr.textContent = item.expr + ' =';
     res.textContent = item.result.replace('-', '−');
     btn.append(expr, res);
-    btn.addEventListener('click', () => useHistory(item.result));
+    btn.addEventListener('click', () => useHistory(item));
     li.append(btn);
     historyList.append(li);
   });
@@ -513,8 +541,9 @@ function renderHistory() {
 }
 
 // after an operator the old result is added to the expression, otherwise it replaces it
-function useHistory(result) {
-  const value = resultToTokens(result);
+function useHistory(item) {
+  // items saved by an older version have no exact value
+  const value = resultToTokens(item.result, Number.isFinite(item.exact) ? item.exact : undefined);
   if (isBinOp(last()) || isOpen(last())) {
     tokens.push(...value);
   } else {
@@ -683,6 +712,9 @@ const VALID_KEYS = '0123456789+-*/^().%!=';
 function normalizeKey(e) {
   const code = e.code || '';
   const k = e.key;
+
+  // Khmer layout: Shift and the = key gives "=", but this position is + on an English keyboard
+  if (k === '=' && e.shiftKey && code === 'Equal') return '+';
 
   // English layout: the key already gives the right character
   if (k.length === 1 && VALID_KEYS.includes(k)) return k;
