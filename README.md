@@ -39,10 +39,10 @@
 
 ```
 Online-Calculator/
+├── favicon.svg    → រូបតំណាងលើ Tab របស់ Browser
 ├── index.html     → រចនាសម្ព័ន្ធម៉ាស៊ីនគិតលេខ និងប៊ូតុងទាំងអស់
 ├── style.css      → CSS, Dark Mode និង Responsive (Laptop / Phone)
 ├── script.js      → ការគណនា, Scientific functions, History, Copy, Keyboard, Theme
-├── favicon.svg    → រូបតំណាងលើ Tab របស់ Browser
 └── README.md
 ```
 
